@@ -1,34 +1,9 @@
+import { useState, useEffect } from "react";
+import { api } from "../api";
 import StatCard from "../components/StatCard";
 import NotenverteilungChart from "../components/NotenverteilungChart";
 import NotenschluesselEditor from "../components/NotenschluesselEditor";
 import ErgebnisseTabelle from "../components/ErgebnisseTabelle";
-
-const PRUEFUNGEN = [
-  {
-    id: 1,
-    name: "Softwareentwicklung I",
-    datum: "13. März 2026",
-    studierende: 34,
-    maxPunkte: 100,
-    status: "abgeschlossen",
-  },
-  {
-    id: 2,
-    name: "Datenbanken II",
-    datum: "22. März 2026",
-    studierende: 28,
-    maxPunkte: 80,
-    status: "in_bearbeitung",
-  },
-  {
-    id: 3,
-    name: "Algorithmen & Datenstrukturen",
-    datum: "02. April 2026",
-    studierende: 41,
-    maxPunkte: 120,
-    status: "entwurf",
-  },
-];
 
 function getStatusBadge(status) {
   if (status === "abgeschlossen")
@@ -38,7 +13,7 @@ function getStatusBadge(status) {
   return { label: "Entwurf", bg: "#f5f5f5", color: "#757575" };
 }
 
-function PruefungItem({ pruefung }) {
+function PruefungItem({ pruefung, isSelected, onSelect }) {
   const badge = getStatusBadge(pruefung.status);
   return (
     <div style={{
@@ -66,16 +41,20 @@ function PruefungItem({ pruefung }) {
         }}>
           {badge.label}
         </span>
-        <button style={{
-          border: "1px solid #d8d8d8",
-          background: "white",
-          padding: "5px 16px",
-          borderRadius: "6px",
-          cursor: "pointer",
-          fontSize: "0.82rem",
-          color: "#444",
-        }}>
-          Öffnen
+        <button
+          onClick={() => onSelect(pruefung.id)}
+          style={{
+            border: isSelected ? "1px solid #2d5a4b" : "1px solid #d8d8d8",
+            background: isSelected ? "#f0f7f4" : "white",
+            padding: "5px 16px",
+            borderRadius: "6px",
+            cursor: "pointer",
+            fontSize: "0.82rem",
+            color: isSelected ? "#2d5a4b" : "#444",
+            fontWeight: isSelected ? "600" : "400",
+          }}
+        >
+          {isSelected ? "Gewählt" : "Öffnen"}
         </button>
       </div>
     </div>
@@ -83,6 +62,26 @@ function PruefungItem({ pruefung }) {
 }
 
 export default function OverviewPage({ onNeuePruefung }) {
+  const [pruefungen, setPruefungen] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [fehler, setFehler] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+
+  useEffect(() => {
+    api.getPruefungen()
+      .then((data) => {
+        setPruefungen(data);
+        if (data.length > 0) setSelectedId(data[0].id);
+      })
+      .catch((e) => setFehler(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const gesamt      = pruefungen.length;
+  const bewertet    = pruefungen.filter((p) => p.status === "abgeschlossen").reduce((s, p) => s + (p.studierende ?? 0), 0);
+  const total       = pruefungen.reduce((s, p) => s + (p.studierende ?? 0), 0);
+  const offen       = pruefungen.filter((p) => p.status !== "abgeschlossen").length;
+
   return (
     <div style={{ padding: "32px 36px", maxWidth: "1100px" }}>
 
@@ -112,11 +111,26 @@ export default function OverviewPage({ onNeuePruefung }) {
         </button>
       </div>
 
-      {/* Stats */}
+      {/* Stats – aus Prüfungsdaten abgeleitet */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "16px", marginBottom: "24px" }}>
-        <StatCard title="Prüfungen gesamt"    value="12"   sub="3 noch offen"            color="#4a6fa5" />
-        <StatCard title="Studierende bewertet" value="187"  sub="von 215 eingetragen"     color="#2d5a4b" />
-        <StatCard title="Ø Bestehensquote"    value="78%"  sub="letzte 30 Tage"          color="#8b6914" />
+        <StatCard
+          title="Prüfungen gesamt"
+          value={loading ? "–" : String(gesamt)}
+          sub={loading ? "Lade…" : `${offen} noch offen`}
+          color="#4a6fa5"
+        />
+        <StatCard
+          title="Studierende bewertet"
+          value={loading ? "–" : String(bewertet)}
+          sub={loading ? "Lade…" : total > 0 ? `von ${total} eingetragen` : "keine Daten"}
+          color="#2d5a4b"
+        />
+        <StatCard
+          title="Abgeschlossen"
+          value={loading ? "–" : `${gesamt > 0 ? Math.round(((gesamt - offen) / gesamt) * 100) : 0}%`}
+          sub="Prüfungen fertig"
+          color="#8b6914"
+        />
       </div>
 
       {/* Aktuelle Prüfungen */}
@@ -125,28 +139,44 @@ export default function OverviewPage({ onNeuePruefung }) {
           <h2 style={{ fontSize: "0.72rem", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.06em", color: "#999" }}>
             Aktuelle Prüfungen
           </h2>
-          <button style={{ background: "none", border: "none", cursor: "pointer", color: "#2d5a4b", fontSize: "0.82rem" }}>
-            Alle anzeigen →
-          </button>
         </div>
-        {PRUEFUNGEN.map((p) => (
-          <PruefungItem key={p.id} pruefung={p} />
+
+        {loading && (
+          <p style={{ color: "#999", fontSize: "0.875rem", padding: "16px 0" }}>Lade Prüfungen…</p>
+        )}
+        {fehler && (
+          <div style={fehlerBoxStyle}>
+            <strong>Fehler:</strong> {fehler}
+          </div>
+        )}
+        {!loading && !fehler && pruefungen.length === 0 && (
+          <p style={{ color: "#999", fontSize: "0.875rem", padding: "16px 0" }}>
+            Keine Prüfungen vorhanden.
+          </p>
+        )}
+        {!loading && !fehler && pruefungen.map((p) => (
+          <PruefungItem
+            key={p.id}
+            pruefung={p}
+            isSelected={p.id === selectedId}
+            onSelect={setSelectedId}
+          />
         ))}
       </div>
 
       {/* Chart + Notenschlüssel */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "16px" }}>
         <div style={card}>
-          <NotenverteilungChart />
+          <NotenverteilungChart pruefungId={selectedId} />
         </div>
         <div style={card}>
           <NotenschluesselEditor />
         </div>
       </div>
 
-      {/* Ergebnisse */}
+      {/* Ergebnistabelle der gewählten Prüfung */}
       <div style={card}>
-        <ErgebnisseTabelle />
+        <ErgebnisseTabelle pruefungId={selectedId} />
       </div>
 
     </div>
@@ -159,4 +189,14 @@ const card = {
   padding: "22px 24px",
   marginBottom: "16px",
   boxShadow: "0 1px 3px rgba(0,0,0,0.07)",
+};
+
+const fehlerBoxStyle = {
+  backgroundColor: "#fff3f3",
+  border: "1px solid #fcc",
+  borderRadius: "8px",
+  padding: "12px 16px",
+  color: "#c00",
+  fontSize: "0.82rem",
+  margin: "8px 0",
 };
